@@ -46,6 +46,13 @@ spec:
         env:
         - name: SHELLYCTL_CONFIG
           value: /run/shellyctl/shellyctl-prom.yaml
+        # Password for devices with authentication enabled. Optional.
+        - name: SHELLYCTL_AUTH
+          valueFrom:
+            secretKeyRef:
+              name: shellyctl-auth
+              key: SHELLYCTL_AUTH
+              optional: true
         image: ghcr.io/jcodybaker/shellyctl:latest
         imagePullPolicy: Always
         name: shellyctl

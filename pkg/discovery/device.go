@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -17,6 +18,9 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/viper"
 )
+
+// ErrAuthRequired is returned when a device requires authentication, but no password was provided.
+var ErrAuthRequired = errors.New("device requires authentication but no password was provided (see --auth)")
 
 type AuthCallback func(ctx context.Context, desc string) (pw string, err error)
 
@@ -132,6 +136,9 @@ func (d *Device) BestName() string {
 
 func (d *Device) AuthCallback(ctx context.Context) mgrpc.GetCredsCallback {
 	return func() (username string, passwd string, err error) {
+		if d.authCallback == nil {
+			return "", "", ErrAuthRequired
+		}
 		pw, err := d.authCallback(ctx, d.BestName())
 		if err != nil {
 			return "", "", err
