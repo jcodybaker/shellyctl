@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -34,6 +35,9 @@ type Device struct {
 	source       discoverySource
 	ble          *BLEDevice
 	authCallback AuthCallback
+	// authLock guards savedPassword and serializes calls to authCallback, which may prompt.
+	authLock      sync.Mutex
+	savedPassword *string
 
 	mqttPrefix string
 	mqttClient mqtt.Client
@@ -136,18 +140,20 @@ func (d *Device) BestName() string {
 
 func (d *Device) AuthCallback(ctx context.Context) mgrpc.GetCredsCallback {
 	return func() (username string, passwd string, err error) {
-		if d.authCallback == nil {
-			return "", "", ErrAuthRequired
+		d.authLock.Lock()
+		defer d.authLock.Unlock()
+		if d.savedPassword == nil {
+			if d.authCallback == nil {
+				return "", "", ErrAuthRequired
+			}
+			pw, err := d.authCallback(ctx, d.BestName())
+			if err != nil {
+				return "", "", err
+			}
+			// Save the password and use it going forward for this device.
+			d.savedPassword = &pw
 		}
-		pw, err := d.authCallback(ctx, d.BestName())
-		if err != nil {
-			return "", "", err
-		}
-		// Save the password and use it going forward for this device.
-		d.authCallback = func(_ context.Context, desc string) (pw string, err error) {
-			return pw, nil
-		}
-		return shelly.DefaultAuthenticationUsername, pw, nil
+		return shelly.DefaultAuthenticationUsername, *d.savedPassword, nil
 	}
 }
 

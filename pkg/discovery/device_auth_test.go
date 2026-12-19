@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -51,9 +52,26 @@ func TestAuthCallback(t *testing.T) {
 	if _, _, err := (&Device{}).AuthCallback(ctx)(); !errors.Is(err, ErrAuthRequired) {
 		t.Fatalf("expected ErrAuthRequired, got %v", err)
 	}
-	d := &Device{authCallback: func(context.Context, string) (string, error) { return "pw", nil }}
-	user, pw, err := d.AuthCallback(ctx)()
-	if err != nil || user != shelly.DefaultAuthenticationUsername || pw != "pw" {
-		t.Fatalf("unexpected credentials %q %q %v", user, pw, err)
+	var calls int
+	d := &Device{authCallback: func(context.Context, string) (string, error) {
+		calls++
+		return "pw", nil
+	}}
+	// The password must survive being saved by the first call; long-running commands
+	// authenticate repeatedly, and concurrently.
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			user, pw, err := d.AuthCallback(ctx)()
+			if err != nil || user != shelly.DefaultAuthenticationUsername || pw != "pw" {
+				t.Errorf("unexpected credentials %q %q %v", user, pw, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if calls != 1 {
+		t.Errorf("expected the callback to be called once, got %d", calls)
 	}
 }
